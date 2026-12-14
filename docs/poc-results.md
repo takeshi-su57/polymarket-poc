@@ -6,27 +6,30 @@ is in the [README](../README.md).
 ## Perps
 
 **Data is solid.** We rebuild every wallet's positions from public fills exactly: zero gaps once each
-order's fills are merged and contract splits are handled. Our PnL matches Polymarket's own number within
-15% for 167 of 192 wallets with full history, and the eligible candidates match to within a few dollars.
+order's fills are merged and contract splits are handled. Our PnL matches Polymarket's within 15% for
+1,090 of 1,239 wallets with full history, and the eligible candidates match to within a few dollars.
 
-**Our leaderboard** ([perps-leaderboard.md](../reports/perps-leaderboard.md)) covers 202 wallets and
-594k fills (the backfill is still running). 17 pass the copyability gate. Polymarket's own top 10 mostly
-fail it: maker-heavy, one lucky day, or scalping.
+**Our leaderboard** ([perps-leaderboard.md](../reports/perps-leaderboard.md)) covers 1,647 wallets
+(1.2M fills, from the monthly and all-time boards). 66 pass the copyability gate. Polymarket's own
+top 10 mostly fail it: maker-heavy, one lucky day, or scalping.
 
 **Copy simulation** ($10k, 3× peak exposure, taker at mid + depth-band slippage, 5 bps fee, funding):
 
 | | Leaders | Positive at 30 s delay | Median 30-day return: leader's prices → 5 s / 30 s / 120 s delay |
 |---|---|---|---|
-| In sample (ranked on the same 30 days) — [report](../reports/perps-copysim.md) | 17 | 16 | +23.6% → +17.0% / +15.6% / +12.8% |
-| Out of sample (ranked on data before Nov 14, copied after) — [report](../reports/perps-copysim-asof-2026-11-14.md) | 6 | 6 | +23.8% → +24.4% / +25.0% / +28.3% |
+| In sample (top 30, ranked on the same 30 days) — [report](../reports/perps-copysim.md) | 30 | 23 | +11.3% → +9.7% / +8.7% / +8.3% |
+| Out of sample (ranked on data before Nov 14, copied after) — [report](../reports/perps-copysim-asof-2026-11-14.md) | 22 | 13 | +3.9% → +2.8% / +2.6% / +2.8% |
 
-- On liquid markets (BTC, ETH, SOL, indices, oil, big stocks), copying costs 1–7 bps of slippage and a
-  2-minute delay barely matters.
-- Thin markets break it: the compute perps (H100/B200/B300) cost 26–70 bps, and one leader drops from
-  +46% to −8%. The leaderboard should penalize thin instruments.
-- **Caveats:** every wallet came from *today's* boards, so even the out-of-sample run is biased toward
-  traders who did well in that window (survivorship). Six leaders is a small sample, and copier sizing
-  uses the leader's peak exposure in the window. Read this as promising, not proven.
+- **Being out of sample is what matters.** On a first, smaller set (202 wallets, all from today's monthly
+  board) the out-of-sample run showed 6/6 positive at about +25%. That was survivorship bias. With the
+  fuller set it falls to a median of about +3% a month, with 9 of 22 losing. The ranking does not yet
+  predict well enough to copy blindly.
+- Copying itself is cheap on liquid markets (BTC, ETH, indices, oil, big stocks): 1–7 bps slippage, and a
+  2-minute delay costs well under 1% a month. The edge is lost in *picking* leaders, not in executing.
+- Thin markets break it: on the compute perps (H100/B200/B300) slippage is 25–70 bps, and one H100 leader
+  shows −156% for the copier. The sim does not liquidate the copier yet, so read that as "wiped out".
+- Remaining caveats: wallets still come from today's boards (some survivorship remains); copier sizing uses
+  the leader's peak exposure in the window; there is no copier liquidation.
 
 ## Prediction markets
 
@@ -47,10 +50,12 @@ buys 1 and 5 minutes later. Of the 20 with enough samples, 12 keep more than hal
 
 ## Open items
 
-1. Finish the perps backfill (month + all boards; prediction markets done) and re-run the reports.
+1. Improve the perps ranking so it holds up out of sample: walk-forward tests over several start dates, and
+   scores that predict next-month copy return (not just past consistency).
 2. Reduce survivorship bias: keep discovering wallets daily, so rankings as of a past date use wallets
    known *then*.
-3. Penalize thin instruments in the perps score (expected slippage at the copier's size).
+3. Penalize thin instruments in the perps score (expected slippage at the copier's size), and add copier
+   liquidation to the sim.
 4. Prediction markets: after about 2 weeks of recorded books, build a copy sim that uses the real book.
 5. Then the phase-6 decision: a Polymarket Perps adapter in `be`. Execution stays parked; check
    jurisdiction first (perps orders are blocked from the US and Canada).
