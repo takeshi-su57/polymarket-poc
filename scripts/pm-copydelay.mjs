@@ -17,8 +17,8 @@ const lb = readJson(dataPath('pm', 'leaderboard.json'));
 const leaders = (lb?.rows ?? []).filter((r) => r.ourRank).slice(0, TOP);
 if (!leaders.length) throw new Error('run pm:leaderboard first');
 
-const results = [];
-for (const L of leaders) {
+const results = args['report-only'] ? readJson(dataPath('pm', 'copydelay.json')).results : [];
+for (const L of args['report-only'] ? [] : leaders) {
   const { rows } = await trades(L.address, { maxRows: 500 });
   const buys = rows.filter((t) => t.side === 'BUY' && t.size * t.price >= MIN_USDC).slice(0, PER);
   const samples = [];
@@ -52,7 +52,15 @@ for (const L of leaders) {
   results.push(r);
   log(`#${L.ourRank} ${L.address}: n=${r.samples} drift60 ${fmtC(r.medDrift60)} drift300 ${fmtC(r.medDrift300)}`);
 }
-writeJson(dataPath('pm', 'copydelay.json'), { generatedAt: Date.now(), horizonsS: HORIZONS_S, results });
+const roiOf = new Map(leaders.map((l) => [l.address, l.roi]));
+for (const r of results) {
+  r.roi = roiOf.get(r.address) ?? r.roi ?? null;
+  r.edgeAfter60 = r.roi !== null && r.medDriftPct60 !== null && r.samples >= 10 ? r.roi - r.medDriftPct60 : null;
+}
+if (!args['report-only']) writeJson(dataPath('pm', 'copydelay.json'), { generatedAt: Date.now(), horizonsS: HORIZONS_S, results });
+const measured = results.filter((r) => r.edgeAfter60 !== null);
+const keeps = measured.filter((r) => r.edgeAfter60 > r.roi / 2).length;
+const loses = measured.filter((r) => r.edgeAfter60 <= 0).length;
 
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const lines = [
@@ -63,9 +71,11 @@ const lines = [
   '',
   `Median across leaders: +1 min ${fmtC(median(results.map((r) => r.medDrift60).filter(Number.isFinite)))}, +5 min ${fmtC(median(results.map((r) => r.medDrift300).filter(Number.isFinite)))}.`,
   '',
-  '| Our # | Wallet | Name | Samples | Median entry | Drift +1 min | Drift +5 min | Drift +1 min (% of price) | Buys moved ≥2¢ in 1 min |',
-  '|---|---|---|---|---|---|---|---|---|',
-  ...results.map((r) => `| ${r.ourRank} | \`${short(r.address)}\` | ${(r.name ?? '').slice(0, 20)} | ${r.samples} | ${r.medianEntry?.toFixed(2) ?? ''} | ${fmtC(r.medDrift60)} | ${fmtC(r.medDrift300)} | ${r.medDriftPct60 === null ? '' : (r.medDriftPct60 * 100).toFixed(1) + '%'} | ${r.shareAgainst2c60 === null ? '' : Math.round(r.shareAgainst2c60 * 100) + '%'} |`),
+  `**Edge after a 1-minute delay** = the leader's ROI per dollar deployed minus the median 1-minute drift (as % of price). Of ${measured.length} leaders with ≥ 10 samples: ${keeps} keep more than half their edge, ${loses} lose all of it.`,
+  '',
+  '| Our # | Wallet | Name | Samples | Median entry | Drift +1 min | Drift +5 min | Drift +1 min (% of price) | Buys moved ≥2¢ in 1 min | Leader ROI | Edge after 1 min |',
+  '|---|---|---|---|---|---|---|---|---|---|---|',
+  ...results.map((r) => `| ${r.ourRank} | \`${short(r.address)}\` | ${(r.name ?? '').slice(0, 20)} | ${r.samples} | ${r.medianEntry?.toFixed(2) ?? ''} | ${fmtC(r.medDrift60)} | ${fmtC(r.medDrift300)} | ${r.medDriftPct60 === null ? '' : (r.medDriftPct60 * 100).toFixed(1) + '%'} | ${r.shareAgainst2c60 === null ? '' : Math.round(r.shareAgainst2c60 * 100) + '%'} | ${r.roi === null ? '' : (r.roi * 100).toFixed(1) + '%'} | ${r.edgeAfter60 === null ? '' : (r.edgeAfter60 * 100).toFixed(1) + '%'} |`),
   '',
 ];
 ensureDir(REPORTS);

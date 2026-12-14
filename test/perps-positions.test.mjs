@@ -135,3 +135,15 @@ test('fills of one order share previous_size and are merged', () => {
   assert.equal(cycles[0].fees, 2.5);
   assert.equal(cycles[0].fills, 2);
 });
+
+test('a contract split rescales size and entry instead of reporting a gap', () => {
+  // 10 @ 1700, then a 17x split: next fill reports 170 @ ~100
+  const { cycles, gaps } = rebuildCycles([
+    fill(1000, 'long', 10, 1700, 0),
+    fill(5000, 'short', 170, 105, 170, 100, { pnl: '850' }),
+  ]);
+  assert.equal(gaps.length, 0);
+  assert.equal(cycles.length, 1);
+  assert.equal(cycles[0].incomplete, false);
+  assert.equal(cycles[0].splits, 1);
+});

@@ -48,3 +48,25 @@ test('peak gross notional spans instruments', () => {
   const peak = peakGrossNotional([f(0, 'long', 1, 100, 0), { ...f(1, 'short', 2, 50, 0), instrument_id: 2 }, f(2, 'short', 1, 100, 1)]);
   assert.equal(peak, 200);
 });
+
+test('pre-split fills are expressed in post-split units, like the market data', async () => {
+  // Market history is back-adjusted: ~100 before and after the 17x split.
+  const splitMarket = { midAt: async (_i, ts) => (ts < 3000 ? 100 : 105), depthAt: async () => flatBook, fundingRows: async () => [] };
+  const r = await simulateCopy({
+    fills: [f(1000, 'long', 10, 1700, 0), f(5000, 'short', 170, 105, 170)],
+    startMs: 0, endMs: 1e6, market: splitMarket, takerCostBps, capital: 17_000, leverage: 1, leaderTerms: true,
+  });
+  assert.equal(r.splits, 1); // one fill adjusted
+  // 10 @ 1700 == 170 @ 100 after the split; sold at 105 -> +5 × 170 = +850 (k = 1)
+  assert.ok(Math.abs(r.pnl - 850) < 1e-6, `leader-terms pnl ${r.pnl}`);
+  const copy = await simulateCopy({
+    fills: [f(1000, 'long', 10, 1700, 0), f(5000, 'short', 170, 105, 170)],
+    startMs: 0, endMs: 1e6, market: splitMarket, takerCostBps, capital: 17_000, leverage: 1, delayMs: 0, takerFeeBps: 0,
+  });
+  assert.ok(Math.abs(copy.pnl - 850) < 5, `copy pnl ${copy.pnl}`); // mid 100 -> 105, ± 1 bp half spread
+});
+
+test('slippage is capped at the price band when the book side is empty', () => {
+  const empty = { spreadBps: 4, ask: [0, 0, 0, 0, 0], bid: [0, 0, 0, 0, 0] };
+  assert.deepEqual(takerCostBps(empty, 1000, true), { bps: 200, beyondBook: true });
+});

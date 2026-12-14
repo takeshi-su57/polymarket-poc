@@ -2,6 +2,8 @@
 //   node scripts/perps-copysim.mjs [--top 20] [--days 30] [--capital 10000] [--leverage 3] [--delays 5,30,120]
 //   node scripts/perps-copysim.mjs --address 0x...
 // Output: data/perps/copysim.json and reports/perps-copysim.md
+//   Out-of-sample: --leaderboard leaderboard-asof-2026-11-14.json --start 2026-11-14
+//   picks leaders ranked on data before the start and copies them after it.
 import fs from 'node:fs';
 import { simulateCopy } from '../lib/perps/copysim.mjs';
 import { depthAt, fundingSeries, midAt, takerCostBps } from '../lib/perps/market.mjs';
@@ -13,10 +15,13 @@ const DAYS = Number(args.days ?? 30);
 const CAPITAL = Number(args.capital ?? 10_000);
 const LEVERAGE = Number(args.leverage ?? 3);
 const DELAYS_S = String(args.delays ?? '5,30,120').split(',').map(Number);
-const endMs = Math.floor(Date.now() / 60_000) * 60_000 - 5 * 60_000; // leave room for depth rows to exist
-const startMs = endMs - DAYS * DAY_MS;
+const latest = Math.floor(Date.now() / 60_000) * 60_000 - 5 * 60_000; // leave room for depth rows to exist
+const startMs = args.start ? Date.parse(`${args.start}T00:00:00Z`) : latest - DAYS * DAY_MS;
+const endMs = args.start ? Math.min(startMs + DAYS * DAY_MS, latest) : latest;
+const LB_FILE = args.leaderboard ?? 'leaderboard.json';
+const suffix = args.leaderboard ? `-${String(LB_FILE).replace(/^leaderboard-?|\.json$/g, '')}` : '';
 
-const lb = readJson(dataPath('perps', 'leaderboard.json'));
+const lb = readJson(dataPath('perps', LB_FILE));
 const symbols = Object.fromEntries((readJson(dataPath('perps', 'instruments.json')) ?? []).map((i) => [i.instrument_id, i.symbol]));
 let leaders = args.address ? [{ address: String(args.address).toLowerCase() }] : (lb?.rows ?? []).filter((r) => r.ourRank).slice(0, TOP);
 if (!leaders.length) throw new Error('no candidates: run perps:backfill and perps:leaderboard first');
@@ -46,7 +51,7 @@ for (const L of leaders) {
   const insts = [...new Set(fills.map((f) => f.instrument_id))].map((i) => symbols[i] ?? i);
   results.push({ address: L.address, ourRank: L.ourRank ?? null, fills: fills.length, instruments: insts, leaderTerms, runs });
   log(`${L.address} (#${L.ourRank ?? '-'}) leader-terms ${leaderTerms.returnPct.toFixed(1)}% | ${runs.map((r) => `${r.delayMs / 1000}s ${r.returnPct.toFixed(1)}%`).join(' | ')} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
-  writeJson(dataPath('perps', 'copysim.json'), { generatedAt: Date.now(), startMs, endMs, capital: CAPITAL, leverage: LEVERAGE, delaysS: DELAYS_S, results });
+  writeJson(dataPath('perps', `copysim${suffix}.json`), { generatedAt: Date.now(), startMs, endMs, capital: CAPITAL, leverage: LEVERAGE, delaysS: DELAYS_S, results });
 }
 
 // ---- report ----
@@ -59,7 +64,7 @@ const medianOf = (xs) => {
 };
 
 const lines = [
-  `# Perps copy simulation — ${isoDay(startMs)} to ${isoDay(endMs)}`,
+  `# Perps copy simulation — ${isoDay(startMs)} to ${isoDay(endMs)}${suffix ? ` (leaders from ${LB_FILE}: ranked before the window, out of sample)` : ' (leaders ranked on this same window: in sample)'}`,
   '',
   `Copier: $${CAPITAL.toLocaleString('en-US')} capital, sized so its peak exposure is ${LEVERAGE}× capital when the leader is at their peak.`,
   `Executes as a taker after the delay, at the minute-interpolated mid plus depth-band slippage, 5 bps taker fee, hourly funding.`,
@@ -86,5 +91,5 @@ const lines = [
   '',
 ];
 ensureDir(REPORTS);
-fs.writeFileSync(`${REPORTS}/perps-copysim.md`, lines.join('\n'));
-log(`-> reports/perps-copysim.md (${results.length} leaders)`);
+fs.writeFileSync(`${REPORTS}/perps-copysim${suffix}.md`, lines.join('\n'));
+log(`-> reports/perps-copysim${suffix}.md (${results.length} leaders)`);

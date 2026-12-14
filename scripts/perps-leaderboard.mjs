@@ -1,6 +1,8 @@
 // Phase 2: our perps leaderboard, computed from fills (not from Polymarket's ranking).
 //   node scripts/perps-leaderboard.mjs [--top 50] [--funding-top 50]
 // Output: data/perps/leaderboard.json (every wallet) and reports/perps-leaderboard.md (summary).
+//   --as-of 2026-11-14  rank with fills before that date only (for out-of-sample copy tests);
+//                       writes leaderboard-asof-<date>.json / perps-leaderboard-asof-<date>.md
 import fs from 'node:fs';
 import { instruments as fetchInstruments } from '../lib/perps/api.mjs';
 import { fundingSeries } from '../lib/perps/market.mjs';
@@ -11,7 +13,12 @@ import { REPORTS, dataPath, ensureDir, isoDay, log, parseArgs, readJson, readJso
 const args = parseArgs();
 const TOP = Number(args.top ?? 50);
 const FUNDING_TOP = Number(args['funding-top'] ?? 50);
-const now = Date.now();
+const AS_OF = args['as-of'] ? Date.parse(`${args['as-of']}T00:00:00Z`) : null;
+const now = AS_OF ?? Date.now();
+const suffix = AS_OF ? `-asof-${args['as-of']}` : '';
+const loadFills = (addr) => readJsonl(dataPath('perps', 'fills', `${addr}.jsonl`)).filter((f) => f.timestamp < now);
+// Polymarket's PnL number is as of today, so it can't check an as-of ranking.
+const lbFor = (addr) => (AS_OF ? null : wallets[addr]?.lb);
 
 const wallets = readJson(dataPath('perps', 'wallets.json'))?.wallets ?? {};
 const state = readJson(dataPath('perps', 'backfill-state.json'), {});
@@ -21,9 +28,9 @@ const fillsDir = dataPath('perps', 'fills');
 const addrs = fs.existsSync(fillsDir) ? fs.readdirSync(fillsDir).filter((f) => f.endsWith('.jsonl')).map((f) => f.slice(0, -6)) : [];
 const rows = [];
 for (const addr of addrs) {
-  const fills = readJsonl(dataPath('perps', 'fills', `${addr}.jsonl`));
+  const fills = loadFills(addr);
   if (!fills.length) continue;
-  const m = walletMetrics(fills, { lb: wallets[addr]?.lb, truncated: !!state[addr]?.truncated, now });
+  const m = walletMetrics(fills, { lb: lbFor(addr), truncated: !!state[addr]?.truncated, now });
   rows.push({ address: addr, boards: wallets[addr]?.boards ?? {}, ...m, fails: gateFailures(m) });
 }
 log(`metrics for ${rows.length} wallets`);
@@ -32,7 +39,7 @@ log(`metrics for ${rows.length} wallets`);
 const byScore = (a, b) => b.tStat - a.tStat || b.netPnl - a.netPnl;
 const prelim = rows.filter((r) => r.fails.every((f) => f === 'pnl-mismatch')).sort(byScore).slice(0, FUNDING_TOP);
 for (const r of prelim) {
-  const fills = readJsonl(dataPath('perps', 'fills', `${r.address}.jsonl`));
+  const fills = loadFills(r.address);
   const { segments } = rebuildCycles(fills);
   const insts = [...new Set(segments.map((s) => s.instrumentId))];
   const fundingByInst = new Map();
@@ -41,13 +48,13 @@ for (const r of prelim) {
     fundingByInst.set(iid, series.map((x) => ({ timestamp: x.timestamp, funding_rate: x.rate })));
   }
   const fundingEst = estimateFunding(segments, fundingByInst, now).total;
-  const m = walletMetrics(fills, { lb: wallets[r.address]?.lb, truncated: r.truncated, now, fundingEst });
+  const m = walletMetrics(fills, { lb: lbFor(r.address), truncated: r.truncated, now, fundingEst });
   Object.assign(r, m, { fails: gateFailures(m) });
 }
 
 const eligible = rows.filter((r) => !r.fails.length).sort(byScore);
 eligible.forEach((r, i) => (r.ourRank = i + 1));
-writeJson(dataPath('perps', 'leaderboard.json'), { generatedAt: now, gate: DEFAULT_GATE, rows: rows.sort((a, b) => (a.ourRank ?? 1e9) - (b.ourRank ?? 1e9) || byScore(a, b)) });
+writeJson(dataPath('perps', `leaderboard${suffix}.json`), { generatedAt: now, gate: DEFAULT_GATE, rows: rows.sort((a, b) => (a.ourRank ?? 1e9) - (b.ourRank ?? 1e9) || byScore(a, b)) });
 
 const usd = (x) => (x === null || x === undefined ? '' : `${x < 0 ? '-' : ''}$${Math.round(Math.abs(x)).toLocaleString('en-US')}`);
 const pct = (x) => (x === null || x === undefined ? '' : `${(x * 100).toFixed(0)}%`);
@@ -72,7 +79,7 @@ const withLb = rows.filter((r) => r.pnlMismatch !== null && !r.truncated);
 const mismatchOk = withLb.filter((r) => r.pnlMismatch <= DEFAULT_GATE.maxPnlMismatch).length;
 
 const lines = [
-  `# Perps leaderboard (ours) — ${isoDay(now)}`,
+  `# Perps leaderboard (ours) — ${AS_OF ? `as of ${isoDay(now)} (fills before that date only)` : isoDay(now)}`,
   '',
   `Built from ${rows.reduce((a, r) => a + r.fills, 0).toLocaleString('en-US')} fills of ${rows.length} wallets discovered on Polymarket's public boards.`,
   `Ranked by **consistency** (t-statistic of daily net PnL), after the copyability gate. Polymarket ranks by raw PnL.`,
@@ -109,7 +116,7 @@ const lines = [
     .sort((a, b) => b[1] - a[1])
     .map(([k, v]) => `| ${k} | ${v} | ${GATE_TEXT[k.replace(/\d+/, '')] ?? ''} |`),
   '',
-  'A wallet can fail several rules. Full rows: `data/perps/leaderboard.json`.',
+  `A wallet can fail several rules. Full rows: \`data/perps/leaderboard${suffix}.json\`.`,
   '',
   '## Polymarket\'s top 10 by all-time PnL, through our gate',
   '',
@@ -125,8 +132,8 @@ const lines = [
   '',
 ];
 ensureDir(REPORTS);
-fs.writeFileSync(`${REPORTS}/perps-leaderboard.md`, lines.join('\n'));
-log(`eligible ${eligible.length}/${rows.length} -> reports/perps-leaderboard.md`);
+fs.writeFileSync(`${REPORTS}/perps-leaderboard${suffix}.md`, lines.join('\n'));
+log(`eligible ${eligible.length}/${rows.length} -> reports/perps-leaderboard${suffix}.md`);
 
 async function instrumentSymbols() {
   const file = dataPath('perps', 'instruments.json');

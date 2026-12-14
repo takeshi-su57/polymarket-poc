@@ -33,6 +33,10 @@ No auth for any `/v1/info/*` route.
   previous_entry_price, pnl, liquidation, adl, settlement, timestamp`.
   `previous_size` + `previous_entry_price` let us rebuild position cycles (open / increase / reduce / flip / close)
   without guessing. 100 rows/page, `more` + `cursor`.
+  - **Gotcha (found while building):** `previous_size` is the size before the whole *order*, so all fills of one
+    order share it, and `trade_id` is random, not sequential. Merge each order's fills, then chain orders in the same
+    millisecond by `previous_size`. Done that way: zero gaps over 14k fills, and our PnL for the #1 wallet came within
+    0.03% of Polymarket's number.
   - With no time window it pages back **30 days** only (top wallet: 8,589 fills, 86 pages, earliest 2026-11-14).
   - With explicit `start_timestamp`/`end_timestamp` older windows return data (wallet #3, 2026-10-01 → 10-15: >100 fills).
     So full history is backfillable in windows.
@@ -46,9 +50,9 @@ No auth for any `/v1/info/*` route.
 
 ### Limits and constraints
 
-- Rate limit: fills cost weight 10 per call (*docs*). Paging at ~3 calls/s hit HTTP 429; 1.5 s spacing ran clean
-  (86 pages in 149 s). Backfilling thousands of wallets is therefore a queue job, spread over hours.
-  Possible fit for the node fleet (own fleet only, per the network-scope rule).
+- Rate limit: 1,000 weight per minute per IP; a fills call weighs 10, so at most ~100 calls (10k fills) a minute.
+  The monthly leaders are heavy traders (often 5k–30k fills each), so 1,000 wallets is roughly a day's backfill from
+  one IP. Possible fit for the node fleet (own fleet only, per the network-scope rule).
 - `leaderboard?address=` did not filter to that account in testing; it returned the normal top list.
 - Execution: EIP-712 signed ops via a delegated proxy key (`POST /v1/account/proxy`, then `POST /v1/trade/orders`),
   default key expiry one week. Builder codes allow up to 10 bps fee to the integrator (*docs only*).
@@ -66,7 +70,12 @@ Base: `https://data-api.polymarket.com/v2` (v1 is retired and returns an error).
   transaction_hash`, plus market title/slug.
 - `GET /v2/activity?user=`: trades plus `usdc_size`, and non-trade types (redeem, merge, split).
 - `GET /v2/positions?user=`: per-token `avg_price, realized_pnl, unrealized_pnl, total_pnl, status, negative_risk`.
-- `closed-positions` returned 404 on v2; closed PnL has to come from activity + resolution.
+- `closed-positions` returned 404 on v2, but `positions?status=CLOSED` (and OPEN / REDEEMABLE / MERGEABLE) gives
+  per-position `total_pnl` with entry/exit times. Σ over statuses matches `user-stats.position_pnl`.
+  REDEEMABLE_LOST is a subset of REDEEMABLE; don't add both.
+- **Polymarket's own weekly/monthly boards rank wallets that never traded**: e.g. #9 weekly had zero volume, positions
+  on years-old markets each at exactly −$540,000 stamped the same second, and no `user-stats`. Our leaderboard
+  excludes wallets whose PnL can't be checked against `user-stats`.
 - On-chain truth: CTF Exchange V2 `0xE111180000d2663C0091e4f400237545B87B996B`, plus a Neg-Risk exchange
   (two different addresses are published; verify on Polygonscan). V1 and V2 `OrderFilled` have different signatures,
   and each trade logs two `OrderFilled` events, so naive sums **double-count volume** (Paradigm, 2025-12).
