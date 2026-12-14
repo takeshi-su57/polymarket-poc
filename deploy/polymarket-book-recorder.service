@@ -1,0 +1,15 @@
+[Unit]
+Description=Polymarket prediction-market order-book recorder (polymarket-poc, daily JSONL files)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/work/Documents/luckyplans/polymarket-poc
+ExecStart=/home/work/.nvm/versions/node/v26.13.1/bin/node scripts/pm-recorder.mjs --markets 40 --snapshot-s 30
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

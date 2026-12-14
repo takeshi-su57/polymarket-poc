@@ -1,0 +1,11 @@
+[Unit]
+Description=polymarket-poc daily refresh (board snapshots, backfills, leaderboards)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/work/Documents/luckyplans/polymarket-poc
+Environment=NODE=/home/work/.nvm/versions/node/v26.13.1/bin/node
+ExecStart=/home/work/Documents/luckyplans/polymarket-poc/scripts/daily.sh
+Nice=10
