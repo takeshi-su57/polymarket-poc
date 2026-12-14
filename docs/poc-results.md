@@ -30,9 +30,9 @@ fail it: maker-heavy, one lucky day, or scalping.
 
 ## Prediction markets
 
-**Our leaderboard** ([pm-leaderboard.md](../reports/pm-leaderboard.md)) covers 755 wallets and 4.1M
-positions. Σ position PnL matches Polymarket's `position_pnl` within 20% for 596 of 652 wallets.
-215 pass the gate.
+**Our leaderboard** ([pm-leaderboard.md](../reports/pm-leaderboard.md)) covers 936 wallets and 4.9M
+positions. Σ position PnL matches Polymarket's `position_pnl` within 20% for 751 of 813 wallets.
+263 pass the gate.
 
 - Polymarket's weekly and monthly boards include wallets that never traded: zero volume, and positions
   on years-old markets booked in one second. 36 of these are excluded as `unverified`.
@@ -47,7 +47,7 @@ buys 1 and 5 minutes later. Of the 20 with enough samples, 12 keep more than hal
 
 ## Open items
 
-1. Finish the backfills (perps month+all boards, prediction month+all) and re-run all reports.
+1. Finish the perps backfill (month + all boards; prediction markets done) and re-run the reports.
 2. Reduce survivorship bias: keep discovering wallets daily, so rankings as of a past date use wallets
    known *then*.
 3. Penalize thin instruments in the perps score (expected slippage at the copier's size).
