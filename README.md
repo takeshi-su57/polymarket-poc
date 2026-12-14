@@ -7,6 +7,23 @@ trading them in LuckyPlans.
 - Research and plan: [docs/research-spike.md](docs/research-spike.md)
 - Results summary: [docs/poc-results.md](docs/poc-results.md); generated reports in [reports/](reports/)
 
+## Status (2026-12-14)
+
+POC complete. **Verdict: don't integrate yet.** Data and copy execution work; picking leaders doesn't.
+
+- **Perps:** positions rebuilt exactly from public fills (PnL within 15% of Polymarket's for 1,090/1,239
+  wallets). Copying is cheap on liquid markets (1–7 bps slippage; a 2-minute delay barely matters). But in a
+  walk-forward test no ranking picked leaders that kept winning: copying our top 10 every 14 days averaged
+  +2.6%, median pick 0%, 17/50 profitable.
+- **Prediction markets:** our leaderboard covers 936 wallets (PnL within 20% of Polymarket's for 751/813) with
+  263 copy candidates. Polymarket's own boards include non-trading wallets. A 1-minute copy delay leaves 12 of
+  20 top leaders with more than half their edge (a price-history estimate; the book recorder is collecting
+  real order books).
+- **Still running** (user services on the LuckyPlans server): `polymarket-book-recorder` and
+  `polymarket-daily.timer`. Revisit about mid-January 2027 with `perps:walkforward -- --sim --known-only`.
+
+Details: [docs/poc-results.md](docs/poc-results.md).
+
 Uses only public, read-only Polymarket APIs. No keys or secrets belong in this repo.
 Plain Node (≥ 24, no dependencies). Raw data goes to `data/` (git-ignored), files first: JSON/JSONL.
 
