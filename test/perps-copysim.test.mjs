@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { peakGrossNotional, simulateCopy } from '../lib/perps/copysim.mjs';
+import { takerCostBps } from '../lib/perps/market.mjs';
+
+const f = (ts, side, qty, price, prev, extra = {}) => ({ instrument_id: 1, side, quantity: String(qty), price: String(price), previous_size: String(prev), total_fee: '0', timestamp: ts, ...extra });
+
+// Price path: 100 until t=60s, then 110.
+const flatBook = { mid: 0, spreadBps: 2, bid: [1e9, 1e9, 1e9, 1e9, 1e9], ask: [1e9, 1e9, 1e9, 1e9, 1e9] };
+const market = {
+  midAt: async (_iid, ts) => (ts < 60_000 ? 100 : 110),
+  depthAt: async () => flatBook,
+  fundingRows: async () => [],
+};
+
+const fills = [f(0, 'long', 1, 100, 0), f(120_000, 'short', 1, 110, 1)];
+
+test('leader-terms copy reproduces the leader trade scaled to capital', async () => {
+  const r = await simulateCopy({ fills, startMs: 0, endMs: 1e6, market, takerCostBps, capital: 1000, leverage: 1, leaderTerms: true });
+  assert.equal(r.k, 10); // 1000 capital / 100 peak notional
+  assert.equal(r.pnl, 100); // 10 units × +10
+  assert.equal(r.returnPct, 10);
+});
+
+test('a delay past the move loses the edge; spread and fees are charged', async () => {
+  const r = await simulateCopy({ fills, startMs: 0, endMs: 1e6, market, takerCostBps, capital: 1000, leverage: 1, delayMs: 90_000, takerFeeBps: 5 });
+  // buys at 110 + 1 bp half-spread, sells at 110 − 1 bp: about −2 bps plus 2 × 5 bps fees on ~1100 notional
+  assert.ok(r.pnl < 0 && r.pnl > -2, `pnl ${r.pnl}`);
+  assert.equal(r.trades, 2);
+});
+
+test('positions held before the window are ignored until the leader is flat', async () => {
+  const r = await simulateCopy({ fills: [f(0, 'short', 1, 100, 2), f(10, 'short', 1, 100, 1)], startMs: 0, endMs: 1e6, market, takerCostBps, capital: 1000, leaderTerms: true });
+  assert.equal(r.trades, 0);
+});
+
+test('depth bands: cost grows with size and flags orders beyond the 100 bps band', () => {
+  const book = { spreadBps: 2, ask: [1000, 2000, 4000, 10_000, 20_000], bid: [1000, 2000, 4000, 10_000, 20_000] };
+  const small = takerCostBps(book, 500, true);
+  const mid = takerCostBps(book, 3000, true);
+  const huge = takerCostBps(book, 40_000, true);
+  assert.equal(small.bps, 1 + 2.5 / 2);
+  assert.ok(mid.bps > small.bps);
+  assert.equal(huge.beyondBook, true);
+});
+
+test('peak gross notional spans instruments', () => {
+  const peak = peakGrossNotional([f(0, 'long', 1, 100, 0), { ...f(1, 'short', 2, 50, 0), instrument_id: 2 }, f(2, 'short', 1, 100, 1)]);
+  assert.equal(peak, 200);
+});

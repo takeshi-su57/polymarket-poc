@@ -1,0 +1,19 @@
+{
+  "name": "polymarket-poc",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test test/",
+    "perps:discover": "node scripts/perps-discover.mjs",
+    "perps:backfill": "node scripts/perps-backfill.mjs",
+    "perps:portfolios": "node scripts/perps-portfolios.mjs",
+    "perps:leaderboard": "node scripts/perps-leaderboard.mjs",
+    "perps:copysim": "node scripts/perps-copysim.mjs",
+    "pm:discover": "node scripts/pm-discover.mjs",
+    "pm:backfill": "node scripts/pm-backfill.mjs",
+    "pm:leaderboard": "node scripts/pm-leaderboard.mjs",
+    "pm:copydelay": "node scripts/pm-copydelay.mjs",
+    "pm:recorder": "node scripts/pm-recorder.mjs"
+  }
+}
