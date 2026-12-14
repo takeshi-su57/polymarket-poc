@@ -2,7 +2,8 @@
 // Incremental and resumable: state in data/perps/backfill-state.json. Re-running only asks for
 // fills after the last one stored (minus an overlap), so it can run on a timer.
 //
-//   node scripts/perps-backfill.mjs [--limit 500] [--board all:pnl] [--max-pages 300] [--address 0x..]
+//   node scripts/perps-backfill.mjs [--limit 500] [--board all:pnl] [--max-pages 300] [--address 0x..] [--missing]
+//   --missing: only wallets never backfilled (newly discovered), best-ranked first
 import { fillsInWindow } from '../lib/perps/api.mjs';
 import { DAY_MS, dataPath, log, parseArgs, readJson, readJsonl, writeJson, writeJsonl } from '../lib/store.mjs';
 
@@ -23,6 +24,7 @@ const bestRank = (w) => {
 };
 let queue = Object.values(wallets).sort((a, b) => bestRank(a) - bestRank(b) || (a.boards['all:pnl'] ?? 1e9) - (b.boards['all:pnl'] ?? 1e9));
 if (args.board) queue = queue.filter((w) => Number.isFinite(bestRank(w)));
+if (args.missing) queue = queue.filter((w) => !state[w.address]?.lastRunAt);
 if (args.address) queue = [{ address: String(args.address).toLowerCase() }];
 queue = queue.slice(0, limit);
 

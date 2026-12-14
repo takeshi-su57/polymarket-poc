@@ -25,7 +25,9 @@ const state = readJson(dataPath('perps', 'backfill-state.json'), {});
 const symbols = await instrumentSymbols();
 
 const fillsDir = dataPath('perps', 'fills');
-const addrs = fs.existsSync(fillsDir) ? fs.readdirSync(fillsDir).filter((f) => f.endsWith('.jsonl')).map((f) => f.slice(0, -6)) : [];
+let addrs = fs.existsSync(fillsDir) ? fs.readdirSync(fillsDir).filter((f) => f.endsWith('.jsonl')).map((f) => f.slice(0, -6)) : [];
+// --known-only: with --as-of, use only wallets we had discovered before that date (no survivorship).
+if (AS_OF && args['known-only']) addrs = addrs.filter((a) => (wallets[a]?.firstSeen ?? Infinity) < AS_OF);
 const rows = [];
 for (const addr of addrs) {
   const fills = loadFills(addr);

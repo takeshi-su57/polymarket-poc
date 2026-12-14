@@ -147,3 +147,17 @@ test('a contract split rescales size and entry instead of reporting a gap', () =
   assert.equal(cycles[0].incomplete, false);
   assert.equal(cycles[0].splits, 1);
 });
+
+test('leaderWindowPnl: exact pnl on synced instruments, pre-window positions ignored, open marked', async () => {
+  const { leaderWindowPnl } = await import('../lib/perps/positions.mjs');
+  const fills = [
+    fill(100, 'long', 1, 100, 0, 0, { total_fee: '1' }), // inst 1 opens in window
+    fill(200, 'short', 1, 110, 1, 100, { pnl: '10', total_fee: '1' }), // closes +10
+    fill(300, 'long', 2, 100, 0, 0, { total_fee: '0' }), // reopens, still open at end
+    { ...fill(150, 'short', 1, 50, 5, 40, { pnl: '10' }), instrument_id: 2 }, // held before window: ignored
+  ];
+  const r = await leaderWindowPnl(fills, 0, 1000, async (iid) => (iid === 1 ? 105 : 60));
+  assert.equal(r.realized, 10 - 2);
+  assert.equal(r.unrealized, 2 * 5);
+  assert.equal(r.total, 18);
+});

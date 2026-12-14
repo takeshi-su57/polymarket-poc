@@ -70,3 +70,27 @@ test('slippage is capped at the price band when the book side is empty', () => {
   const empty = { spreadBps: 4, ask: [0, 0, 0, 0, 0], bid: [0, 0, 0, 0, 0] };
   assert.deepEqual(takerCostBps(empty, 1000, true), { bps: 200, beyondBook: true });
 });
+
+test('a copier that runs out of margin is liquidated and loses at most its capital', async () => {
+  // Leader goes 3x long at 100; price crashes to 50 an hour later.
+  const crash = { midAt: async (_i, ts) => (ts < 3_600_000 ? 100 : 50), depthAt: async () => flatBook, fundingRows: async () => [] };
+  const r = await simulateCopy({
+    fills: [f(1000, 'long', 3, 100, 0), f(7_200_000, 'short', 3, 50, 3)],
+    startMs: 0, endMs: 1e8, market: crash, takerCostBps, capital: 100, leverage: 3, takerFeeBps: 0,
+  });
+  assert.equal(r.liquidatedAt, 3_600_000);
+  assert.ok(r.pnl >= -100 && r.pnl < -90, `pnl ${r.pnl}`);
+});
+
+test('maxCostBps skips opening on a thin book but still closes', async () => {
+  const thin = { spreadBps: 2, ask: [10, 10, 10, 10, 10], bid: [10, 10, 10, 10, 10] };
+  const m = { midAt: async () => 100, depthAt: async () => thin, fundingRows: async () => [] };
+  const r = await simulateCopy({ fills: [f(0, 'long', 1, 100, 0), f(10, 'short', 1, 100, 1)], startMs: 0, endMs: 1e6, market: m, takerCostBps, capital: 1000, leverage: 1, maxCostBps: 15 });
+  assert.equal(r.skippedCostly, 1);
+  assert.equal(r.trades, 0);
+});
+
+test('peakNotional overrides in-window sizing', async () => {
+  const r = await simulateCopy({ fills, startMs: 0, endMs: 1e6, market, takerCostBps, capital: 1000, leverage: 1, leaderTerms: true, peakNotional: 200 });
+  assert.equal(r.k, 5);
+});

@@ -31,6 +31,29 @@ top 10 mostly fail it: maker-heavy, one lucky day, or scalping.
 - Remaining caveats: wallets still come from today's boards (some survivorship remains); copier sizing uses
   the leader's peak exposure in the window; there is no copier liquidation.
 
+### Walk-forward test of leader selection (2026-12-14) — [report](../reports/perps-walkforward.md)
+
+Five start dates (Oct 1 … Dec 1). Each ranks wallets using only data before its date, then looks 14 days
+ahead. Selection is scored by whether those features predict the next 14 days, and the full copy sim is run
+on each rule's top 10 (30 s delay, depth slippage, adds costing > 15 bps skipped, liquidation).
+
+| Copy the top 10 every 14 days | Mean per 14 days | Median pick | Picks positive | Liquidated |
+|---|---|---|---|---|
+| Our leaderboard (gate + consistency) | +2.6% | 0.0% | 17/50 | 0 |
+| Adaptive (features that predicted in earlier folds) | +0.9% | 0.0% | 11/50 | 1 |
+
+- **No feature predicts reliably.** Rank correlations with the next 14 days are small (|IC| ≤ 0.11 on
+  average), and most flip sign in the December fold. The steadiest is the share of profitable days
+  (positive in 4 of 5 folds).
+- Our leaderboard's mean comes from a few big winners (+58%, +32%, +26%); most picks are flat or idle
+  (they held positions from before the window, or didn't trade).
+- Neither rule beats averaging every eligible wallet (forward proxy +7.8% vs +3.8%). That average is itself
+  inflated, since every wallet was found on today's PnL boards (survivorship).
+
+**Verdict:** Polymarket Perps data and copy execution work, but we don't have a way to pick leaders that
+holds up. **Don't build the `be` adapter yet.** The daily job (below) is now recording which wallets
+are visible each day. After 4–6 weeks, re-run with `--known-only` for a survivorship-free answer.
+
 ## Prediction markets
 
 **Our leaderboard** ([pm-leaderboard.md](../reports/pm-leaderboard.md)) covers 936 wallets and 4.9M
@@ -50,12 +73,10 @@ buys 1 and 5 minutes later. Of the 20 with enough samples, 12 keep more than hal
 
 ## Open items
 
-1. Improve the perps ranking so it holds up out of sample: walk-forward tests over several start dates, and
-   scores that predict next-month copy return (not just past consistency).
-2. Reduce survivorship bias: keep discovering wallets daily, so rankings as of a past date use wallets
-   known *then*.
-3. Penalize thin instruments in the perps score (expected slippage at the copier's size), and add copier
-   liquidation to the sim.
+1. ~~Walk-forward test~~ done: no reliable selection signal yet (above).
+2. ~~Daily discovery~~ done: `polymarket-daily.timer` (03:00 UTC) snapshots every board, backfills and
+   rebuilds the leaderboards. Re-run `perps:walkforward -- --sim --known-only` from about mid-January 2027.
+3. ~~Copier liquidation and cost skip~~ done in the copy sim.
 4. Prediction markets: after about 2 weeks of recorded books, build a copy sim that uses the real book.
 5. Then the phase-6 decision: a Polymarket Perps adapter in `be`. Execution stays parked; check
    jurisdiction first (perps orders are blocked from the US and Canada).

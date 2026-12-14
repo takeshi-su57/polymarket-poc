@@ -22,7 +22,10 @@ const LB_FILE = args.leaderboard ?? 'leaderboard.json';
 const suffix = args.leaderboard ? `-${String(LB_FILE).replace(/^leaderboard-?|\.json$/g, '')}` : '';
 
 const lb = readJson(dataPath('perps', LB_FILE));
-const symbols = Object.fromEntries((readJson(dataPath('perps', 'instruments.json')) ?? []).map((i) => [i.instrument_id, i.symbol]));
+const instrumentList = readJson(dataPath('perps', 'instruments.json')) ?? [];
+const symbols = Object.fromEntries(instrumentList.map((i) => [i.instrument_id, i.symbol]));
+const mmrByInst = new Map(instrumentList.map((i) => [i.instrument_id, 0.5 / (i.max_leverage || 20)]));
+const MAX_COST_BPS = args['max-cost-bps'] === undefined ? Infinity : Number(args['max-cost-bps']);
 let leaders = args.address ? [{ address: String(args.address).toLowerCase() }] : (lb?.rows ?? []).filter((r) => r.ourRank).slice(0, TOP);
 if (!leaders.length) throw new Error('no candidates: run perps:backfill and perps:leaderboard first');
 
@@ -43,7 +46,7 @@ for (const L of leaders) {
     log(`${L.address}: no fills in window`);
     continue;
   }
-  const base = { fills, startMs, endMs, market, takerCostBps, capital: CAPITAL, leverage: LEVERAGE };
+  const base = { fills, startMs, endMs, market, takerCostBps, capital: CAPITAL, leverage: LEVERAGE, mmrByInst, maxCostBps: MAX_COST_BPS };
   const t0 = Date.now();
   const leaderTerms = await simulateCopy({ ...base, leaderTerms: true });
   const runs = [];
@@ -67,7 +70,7 @@ const lines = [
   `# Perps copy simulation — ${isoDay(startMs)} to ${isoDay(endMs)}${suffix ? ` (leaders from ${LB_FILE}: ranked before the window, out of sample)` : ' (leaders ranked on this same window: in sample)'}`,
   '',
   `Copier: $${CAPITAL.toLocaleString('en-US')} capital, sized so its peak exposure is ${LEVERAGE}× capital when the leader is at their peak.`,
-  `Executes as a taker after the delay, at the minute-interpolated mid plus depth-band slippage, 5 bps taker fee, hourly funding.`,
+  `Executes as a taker after the delay, at the minute-interpolated mid plus depth-band slippage, 5 bps taker fee, hourly funding; liquidated at maintenance margin (loss capped at capital).${Number.isFinite(MAX_COST_BPS) ? ` Skips opening/adding when expected cost > ${MAX_COST_BPS} bps.` : ''}`,
   `"Leader terms" = same sizing, but at the leader's own prices and fees with no delay: the ceiling.`,
   '',
   '## Summary',
@@ -79,11 +82,11 @@ const lines = [
   '',
   '## Per leader',
   '',
-  `| Our # | Wallet | Fills | Instruments | Leader terms | ${DELAYS_S.map((s) => `${s}s`).join(' | ')} | Avg slippage | Max DD (${DELAYS_S[0]}s) | Skipped < $10 |`,
-  `|---|---|---|---|---|${DELAYS_S.map(() => '---').join('|')}|---|---|---|`,
+  `| Our # | Wallet | Fills | Instruments | Leader terms | ${DELAYS_S.map((s) => `${s}s`).join(' | ')} | Avg slippage | Max DD (${DELAYS_S[0]}s) | Skipped < $10 | Skipped (cost) | Liquidated |`,
+  `|---|---|---|---|---|${DELAYS_S.map(() => '---').join('|')}|---|---|---|---|---|`,
   ...results.map((r) => {
     const first = r.runs[0];
-    return `| ${r.ourRank ?? '–'} | \`${short(r.address)}\` | ${r.fills} | ${r.instruments.slice(0, 4).join(', ')}${r.instruments.length > 4 ? '…' : ''} | ${pct(r.leaderTerms.returnPct)} | ${r.runs.map((x) => pct(x.returnPct)).join(' | ')} | ${first.avgCostBps.toFixed(1)} bps | ${first.maxDrawdownPct.toFixed(1)}% | ${first.skippedSmall} |`;
+    return `| ${r.ourRank ?? '–'} | \`${short(r.address)}\` | ${r.fills} | ${r.instruments.slice(0, 4).join(', ')}${r.instruments.length > 4 ? '…' : ''} | ${pct(r.leaderTerms.returnPct)} | ${r.runs.map((x) => pct(x.returnPct)).join(' | ')} | ${first.avgCostBps.toFixed(1)} bps | ${first.maxDrawdownPct.toFixed(1)}% | ${first.skippedSmall} | ${first.skippedCostly} | ${r.runs.some((x) => x.liquidatedAt) ? 'yes' : ''} |`;
   }),
   '',
   'Returns are on copier capital over the window. Slippage is the notional-weighted taker cost (half spread + depth impact).',

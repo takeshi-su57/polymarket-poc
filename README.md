@@ -18,7 +18,8 @@ Plain Node (≥ 24, no dependencies). Raw data goes to `data/` (git-ignored), fi
 | 1b Backfill fills per wallet (incremental, resumable) | `npm run perps:backfill -- --board month:pnl --limit 1000` | `data/perps/fills/<addr>.jsonl` |
 | 1c Snapshot open positions (only public source of leverage) | `npm run perps:portfolios` | `data/perps/portfolios/<day>.jsonl` |
 | 2 Our leaderboard (`--as-of YYYY-MM-DD` ranks on earlier data only) | `npm run perps:leaderboard` | `reports/perps-leaderboard.md` |
-| 3 Copy simulation (out of sample: `--leaderboard leaderboard-asof-<date>.json --start <date>`) | `npm run perps:copysim -- --top 20 --days 30` | `reports/perps-copysim.md` |
+| 3 Copy simulation (out of sample: `--leaderboard leaderboard-asof-<date>.json --start <date>`; `--max-cost-bps 15` skips costly adds) | `npm run perps:copysim -- --top 20 --days 30` | `reports/perps-copysim.md` |
+| 3b Walk-forward: which pre-date features predict the next 14 days; selection rules compared; `--sim` runs the full copy sim on the picks; `--known-only` uses only wallets discovered before each date | `npm run perps:walkforward -- --sim` | `reports/perps-walkforward.md` |
 
 How it works:
 
@@ -30,7 +31,9 @@ How it works:
   copyability gate (`lib/perps/metrics.mjs`): profitable, ≥ 30 orders that realized PnL over ≥ 14 days,
   traded in the last 14 days, median hold ≥ 15 min, no single day > 35% of the profit, ≤ 70% maker
   (a copier is always a taker), and our PnL within 15% of Polymarket's.
-- **Copy sim** (`lib/perps/copysim.mjs`): the copier follows the leader's position as a target size,
+- **Copy sim** (`lib/perps/copysim.mjs`) also liquidates the copier at maintenance margin (0.5 / max leverage,
+  1% fee, loss capped at capital) and can skip opening/adding when the expected cost is too high.
+  The copier follows the leader's position as a target size,
   scaled to its capital, after a delay; it pays the minute mid plus slippage from public depth bands
   (5–100 bps), a 5 bps taker fee and hourly funding. It's compared with copying at the leader's own
   prices and fees, so the gap is the cost of copying.
@@ -54,6 +57,17 @@ How it works:
   wallets ranked high on Polymarket's own weekly/monthly boards).
 - The recorder keeps a full book per token from the market websocket and writes a 10-level snapshot of
   each of the top 40 markets' tokens every 30 s, plus every trade. Finished days are gzipped.
+
+### Daily refresh
+
+`scripts/daily.sh` (systemd timer, 03:00 UTC): snapshots every board to `data/{perps,pm}/boards/<day>.json`
+(who was visible when, so past rankings can avoid survivorship bias), backfills the monthly leaders and newly
+seen wallets incrementally, and rebuilds the leaderboards. Log: `data/logs/daily-<day>.log`.
+
+```sh
+cp deploy/polymarket-daily.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now polymarket-daily.timer
+```
 
 ### Recorder service
 

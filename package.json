@@ -10,6 +10,8 @@
     "perps:portfolios": "node scripts/perps-portfolios.mjs",
     "perps:leaderboard": "node scripts/perps-leaderboard.mjs",
     "perps:copysim": "node scripts/perps-copysim.mjs",
+    "perps:walkforward": "node scripts/perps-walkforward.mjs",
+    "daily": "scripts/daily.sh",
     "pm:discover": "node scripts/pm-discover.mjs",
     "pm:backfill": "node scripts/pm-backfill.mjs",
     "pm:leaderboard": "node scripts/pm-leaderboard.mjs",
